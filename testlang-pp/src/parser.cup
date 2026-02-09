@@ -1,0 +1,125 @@
+import java_cup.runtime.*;
+import java.util.*;
+import AST.*;
+
+// Entry point for CUP parser. Includes a small main()
+parser code {:
+  public static void main(String[] args) throws Exception {
+    Lexer lexer = new Lexer(new java.io.FileReader(args[0]));
+    parser p = new parser(lexer);
+    Object result = p.parse().value;
+    System.out.println("Parsed successfully");
+  }
+:};
+
+terminal CONFIG, BASE_URL, HEADER, LET, TEST;
+terminal GET, POST, PUT, DELETE;
+terminal EXPECT, STATUS, BODY, CONTAINS;
+terminal LBRACE, RBRACE, EQ, SEMI;
+
+// Literal values
+terminal String STRING;
+terminal Integer NUMBER;
+terminal String IDENT;
+
+//non-terminals
+non terminal ProgramNode program;
+non terminal ConfigNode config_opt;
+non terminal List var_decls;
+non terminal VarDeclNode var_decl;
+non terminal List tests;
+non terminal TestNode test;
+non terminal List steps;
+non terminal Step step;
+non terminal Step expectation;
+non terminal RequestNode request;
+//non terminal Object expect;
+non terminal List config_items;
+non terminal Object config_item;
+non terminal List request_items;
+non terminal Object request_item;
+
+// Define precedence for operators
+precedence left EQ, SEMI;
+
+start with program;
+
+// A program = optional config + variable declarations + tests
+program ::= config_opt:co var_decls:vd tests:ts
+          {: RESULT = new ProgramNode(co, vd, ts); :};
+
+// Config section
+config_opt ::= CONFIG LBRACE config_items:items RBRACE
+             {: RESULT = new ConfigNode(items); :}
+             | {: RESULT = null; :};
+
+// Config items = base_url or header entries
+config_items ::= config_items:cis config_item:ci
+               {: cis.add(ci); RESULT = cis; :}
+               | config_item:ci
+               {: List l = new ArrayList(); l.add(ci); RESULT = l; :};
+
+config_item ::= BASE_URL EQ STRING:url SEMI
+              {: RESULT = new BaseUrlNode(url); :}
+              | HEADER STRING:key EQ STRING:val SEMI
+              {: RESULT = new HeaderNode(key, val); :};
+
+// Variable declarations
+var_decls ::= var_decls:vds var_decl:vd
+            {: vds.add(vd); RESULT = vds; :}
+            |
+            {: RESULT = new ArrayList(); :};
+
+var_decl ::= LET IDENT:id EQ STRING:val SEMI
+           {: RESULT = new VarDeclNode(id, val); :}
+           | LET IDENT:id EQ NUMBER:num SEMI
+           {: RESULT = new VarDeclNode(id, num); :};
+
+// Test definitions
+tests ::= tests:ts test:t
+        {: ts.add(t); RESULT = ts; :}
+        | test:t
+        {: List l = new ArrayList(); l.add(t); RESULT = l; :};
+
+test ::= TEST IDENT:name LBRACE steps:stps RBRACE
+       {: RESULT = new TestNode(name, stps); :};
+
+// Steps inside a test (request or expectation)
+steps ::= steps:stps step:s
+        {: stps.add(s); RESULT = stps; :}
+        | step:s
+        {: List l = new ArrayList(); l.add(s); RESULT = l; :};
+
+step ::= request:req SEMI {: RESULT = req; :}
+       | expectation:ex SEMI {: RESULT = ex; :};
+
+// Request definitions
+request ::= GET STRING:path
+          {: RESULT = new RequestNode("GET", path, null); :}
+          | DELETE STRING:path
+          {: RESULT = new RequestNode("DELETE", path, null); :}
+          | POST STRING:path LBRACE request_items:items RBRACE
+          {: RESULT = new RequestNode("POST", path, items); :}
+          | PUT STRING:path LBRACE request_items:items RBRACE
+          {: RESULT = new RequestNode("PUT", path, items); :};
+
+// Request items (headers or body)
+request_items ::= request_items:ris request_item:ri
+                {: ris.add(ri); RESULT = ris; :}
+                | request_item:ri
+                {: List l = new ArrayList(); l.add(ri); RESULT = l; :};
+
+request_item ::= HEADER STRING:key EQ STRING:val SEMI
+               {: RESULT = new HeaderNode(key, val); :}
+               | BODY EQ STRING:val SEMI
+               {: RESULT = new BodyNode(val); :};
+
+
+expectation ::= EXPECT STATUS EQ NUMBER:num
+               {: RESULT = new ExpectStatusNode(num); :}
+               | EXPECT HEADER STRING:key EQ STRING:val
+               {: RESULT = new ExpectHeaderEqNode(key, val); :}
+               | EXPECT HEADER STRING:key CONTAINS STRING:val
+               {: RESULT = new ExpectHeaderContainsNode(key, val); :}
+               | EXPECT BODY CONTAINS STRING:val
+               {: RESULT = new ExpectBodyContainsNode(val); :};

@@ -1,0 +1,14 @@
+config {
+  base_url = "http://localhost:8080";
+  header "Content-Type" = "application/json";
+}
+
+let user = "admin"  // Missing semicolon here
+
+test Login {
+  POST "/api/login" {
+    body = "{ \"username\": \"$user\", \"password\": \"1234\" }";
+  };
+  expect status = 200;
+  expect body contains "\"token\":";
+}
